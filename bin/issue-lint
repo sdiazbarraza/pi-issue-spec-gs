@@ -1,0 +1,202 @@
+#!/usr/bin/env node
+// issue-lint — checks the structure of an issue written with the pi-issue-spec-gs protocol.
+//
+// It reads an issue body from a file or stdin and prints every problem it finds, one per line, with
+// the id of the check. It is a manual tool: nothing invokes it, it blocks nothing, and an input it
+// cannot parse exits 0. Exit 0 means the shape is valid; exit 2 means at least one problem.
+
+import { readFileSync } from "node:fs"
+
+const USAGE = `usage: issue-lint --parent|--task [--max-bytes N] [file]
+
+  --parent        the issue carries the specs and the task list
+  --task          the issue carries one task of a parent issue
+  --max-bytes N   size budget (default 8192 for a parent issue, 4096 for a task)
+  file            reads stdin when omitted
+`
+
+const SECTIONS = {
+  parent: ["Specs", "Tasks", "Acceptance criteria"],
+  task: ["Objective", "Specs", "Acceptance criteria", "Allowed edit surfaces", "Verification"],
+}
+
+const BANNED_STEP_WORDS = [
+  [/\bpreferred\b/i, "preferred"],
+  [/\bmay\b/i, "may"],
+  [/\bif possible\b/i, "if possible"],
+]
+
+const STOP_AND_REPORT =
+  "If a step fails for a reason this issue does not cover, stop and report it; never change the planned design on your own."
+
+function parseArgs(argv) {
+  const args = { mode: null, maxBytes: null, file: null }
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]
+    if (arg === "--parent" || arg === "--task") args.mode = arg.slice(2)
+    else if (arg === "--max-bytes") args.maxBytes = Number(argv[++i])
+    else if (arg === "--help" || arg === "-h") args.help = true
+    else if (!arg.startsWith("-")) args.file = arg
+    else throw new Error(`unknown option: ${arg}`)
+  }
+  return args
+}
+
+/** Splits a body into `## ` sections; a fenced block never opens a section. */
+export function sectionsOf(body) {
+  const sections = []
+  let current = null
+  let fenced = false
+  for (const line of body.replace(/\r\n/g, "\n").split("\n")) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced
+    const heading = !fenced && /^##\s+(.+?)\s*$/.exec(line)
+    if (heading) {
+      current = { title: heading[1], lines: [] }
+      sections.push(current)
+      continue
+    }
+    if (current) current.lines.push(line)
+  }
+  return sections.map((s) => ({ title: s.title, body: s.lines.join("\n").trim(), lines: s.lines }))
+}
+
+/** The text of a section, or null when the section is missing. */
+function section(sections, title) {
+  return sections.find((s) => s.title === title) ?? null
+}
+
+/** Every problem the body has, as `[id, message]`; empty when the shape is valid. */
+export function lint(body, { mode = "task", maxBytes = null } = {}) {
+  const problems = []
+  const text = String(body ?? "").replace(/\r\n/g, "\n")
+  if (!text.trim()) return problems
+  if (!SECTIONS[mode]) return [["C1", `unknown mode: ${mode}`]]
+
+  const budget = maxBytes ?? (mode === "parent" ? 8192 : 4096)
+  if (Buffer.byteLength(text, "utf8") > budget) {
+    problems.push(["C2", `the issue is larger than ${budget} bytes`])
+  }
+
+  const sections = sectionsOf(text)
+  const required = SECTIONS[mode]
+
+  for (const title of required) {
+    const found = section(sections, title)
+    if (!found) problems.push(["C3", `missing section: ## ${title}`])
+    else if (!found.body.trim()) problems.push(["C3", `empty section: ## ${title}`])
+  }
+
+  const positions = required
+    .map((title) => sections.findIndex((s) => s.title === title))
+    .filter((index) => index >= 0)
+  const inOrder = positions.every((value, i) => i === 0 || value > positions[i - 1])
+  if (!inOrder) problems.push(["C4", `sections out of order; expected: ${required.join(", ")}`])
+
+  const steps = section(sections, "Steps")
+  if (steps && !steps.lines.every((line) => line.trim() === "") && steps.body.split("\n").pop().trim() !== STOP_AND_REPORT) {
+    problems.push(["C5", "## Steps must end with the stop-and-report clause"])
+  }
+  if (steps) {
+    const lines = steps.body.split("\n")
+    const first = lines.find((line) => line.trim() !== "")
+    if (steps.body.includes("Strict TDD is active.") && first.trim() !== "Strict TDD is active.") {
+      problems.push(["C6", "Strict TDD is active. must be the first line of ## Steps"])
+    }
+    for (const [pattern, word] of BANNED_STEP_WORDS) {
+      if (pattern.test(steps.body)) problems.push(["C7", `## Steps must not contain "${word}"`])
+    }
+  }
+
+  if (mode === "task") {
+    if (!/^Parent:\s*#\d+\s*$/m.test(text)) {
+      problems.push(["C8", "a task issue must carry `Parent: #<n>` on its own line"])
+    }
+    const surfaces = section(sections, "Allowed edit surfaces")
+    if (surfaces) {
+      for (const raw of surfaces.lines) {
+        const entry = raw.trim()
+        if (!entry) continue
+        const problem = surfaceProblem(entry)
+        if (problem) problems.push(["C9", `## Allowed edit surfaces: ${problem}`])
+      }
+    }
+    const verification = section(sections, "Verification")
+    if (verification) {
+      if (/export\s+[A-Za-z_][A-Za-z0-9_]*=\$\(/.test(verification.body)) {
+        problems.push(["C10", "## Verification must not export a command substitution"])
+      }
+      if (/\|\s*while\s+read\b/.test(verification.body)) {
+        problems.push(["C10", "## Verification must not pipe into `while read`"])
+      }
+    }
+  }
+
+  if (mode === "parent") {
+    const tasks = section(sections, "Tasks")
+    if (tasks && tasks.body.trim()) {
+      const lines = tasks.lines.filter((line) => /^\s*-\s*\[[ x]\]/.test(line))
+      if (lines.length === 0) problems.push(["C9", "## Tasks needs one `- [ ] T# | S# | task | subissue: #n` line per task"])
+      for (const line of lines) {
+        if (!/\|\s*subissue:\s*#\d+/.test(line)) {
+          problems.push(["C9", `every task must name its subissue: ${line.trim().slice(0, 60)}`])
+        }
+        if (!/\|\s*S\d+/.test(line)) {
+          problems.push(["C9", `every task must name the S# it serves: ${line.trim().slice(0, 60)}`])
+        }
+      }
+    }
+    const specs = section(sections, "Specs")
+    if (specs && specs.body.trim() && !/^S\d+\b/m.test(specs.body)) {
+      problems.push(["C9", "## Specs needs at least one line starting with S1, S2, ..."])
+    }
+  }
+
+  return problems
+}
+
+/** Why an entry of `## Allowed edit surfaces` is not a path or a narrow glob, or null. */
+function surfaceProblem(entry) {
+  if (/^[-*+]\s/.test(entry)) return `"${entry}" starts with a bullet`
+  if (entry.includes(" ")) return `"${entry}" contains a space`
+  if (entry === "." || entry === "./") return `"${entry}" is the repository root`
+  if (entry.startsWith("/")) return `"${entry}" is an absolute path`
+  if (entry.split("/").includes("..")) return `"${entry}" escapes the repository`
+  if (entry.includes("**")) return `"${entry}" is a recursive glob`
+  return null
+}
+
+function main() {
+  let args
+  try {
+    args = parseArgs(process.argv.slice(2))
+  } catch (err) {
+    process.stderr.write(`issue-lint: ${err.message}\n${USAGE}`)
+    return 2
+  }
+  if (args.help) {
+    process.stdout.write(USAGE)
+    return 0
+  }
+  if (!args.mode) {
+    process.stderr.write(`issue-lint: --parent or --task is required\n${USAGE}`)
+    return 2
+  }
+
+  let body
+  try {
+    body = args.file ? readFileSync(args.file, "utf8") : readFileSync(0, "utf8")
+  } catch (err) {
+    process.stderr.write(`issue-lint: ${err.message}\n`)
+    return 0
+  }
+
+  const problems = lint(body, { mode: args.mode, maxBytes: args.maxBytes })
+  if (problems.length === 0) return 0
+  for (const [id, message] of problems) process.stderr.write(`${id} ${message}\n`)
+  return 2
+}
+
+const invokedDirectly = process.argv[1] !== undefined && import.meta.url.endsWith(process.argv[1].replace(/^.*?(?=\/bin\/)/, ""))
+if (invokedDirectly || process.argv[1]?.endsWith("issue-lint")) {
+  process.exitCode = main()
+}

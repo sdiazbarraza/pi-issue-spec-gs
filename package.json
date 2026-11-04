@@ -1,0 +1,29 @@
+{
+  "name": "pi-issue-spec-gs",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "keywords": [
+    "pi-package"
+  ],
+  "bin": {
+    "issue-lint": "./bin/issue-lint"
+  },
+  "pi": {
+    "extensions": []
+  },
+  "description": "Issue-as-spec protocol for Gentle AI workflows: the parent issue carries the specs and the task list, each task is one subissue, and a manual linter checks the structure. It replaces the brief review retired in pi-warden-gs 3.0.0.",
+  "author": "Sebastián Díaz (https://github.com/sdiazbarraza)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sdiazbarraza/pi-issue-spec-gs.git"
+  },
+  "homepage": "https://github.com/sdiazbarraza/pi-issue-spec-gs#readme",
+  "bugs": {
+    "url": "https://github.com/sdiazbarraza/pi-issue-spec-gs/issues"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts"
+  }
+}
