@@ -69,6 +69,18 @@ S1, S3
 - [ ] <the exit code, the exact output, and that rejected input changed nothing>
 - [ ] <the previous behaviour of the command or option this task touches>
 
+## Out of scope
+
+- <what this task deliberately leaves out, and where it is handled instead>
+
+## Estimation
+
+<the lines this task is expected to touch, as a bare integer>
+
+## Depends on
+
+<the issue or the change that must land first, or `none`>
+
 ## Allowed edit surfaces
 
 src/parser.ts
@@ -92,14 +104,26 @@ Rules the subissue must satisfy:
 
 1. `Parent: #<n>` on its own line: a task that does not name its parent cannot be reconciled.
 2. `## Specs` lists the `S#` of the parent this task serves.
-3. Every acceptance criterion is a checkbox that a check can turn red. "It works" is not a
-   criterion; an exit code, an exact message and an unchanged state are.
-4. `## Allowed edit surfaces` is repository-relative paths or narrow globs, one per line, with no
+3. Every acceptance criterion is a checkbox, `- [ ]` or `- [x]`, that a check can turn red, and its
+   text names a command in backticks, a route, a status code, a file or a concrete count. "It works"
+   is not a criterion; an exit code, an exact message and an unchanged state are (check `C14`).
+4. `## Out of scope` names what the task deliberately leaves out, in at least one line that is not a
+   `<...>` placeholder: a task that cannot say what it excludes has no boundary (check `C11`).
+5. `## Estimation` is one bare integer on its own line: the lines the task is expected to touch,
+   nothing else on that line (check `C12`). Above 400 the task is too big for one worker and must
+   carry `Split: yes` in the same section (check `C13`).
+6. `## Depends on` is never empty: name the issue or the change that must land first, or write
+   `none` (check `C3`).
+7. `## Allowed edit surfaces` is repository-relative paths or narrow globs, one per line, with no
    bullets, no `.`, no absolute path, no `..` and no `**`.
-5. `## Verification` names commands whose failure is visible; a pipeline that swallows the status of
+8. `## Verification` names commands whose failure is visible; a pipeline that swallows the status of
    what it checks is not verification.
-6. A task that changes behaviour says `Strict TDD is active.` as the first line of `## Steps` and
+9. A task that changes behaviour says `Strict TDD is active.` as the first line of `## Steps` and
    gives the failing command before the implementation.
+
+A task carries eleven sections, read in this order: `## Objective`, `## Specs`,
+`## Acceptance criteria`, `## Out of scope`, `## Estimation`, `## Depends on`,
+`## Allowed edit surfaces`, `## Verification`, `## Constraints`, `## Report` and `## Steps`.
 
 ## What the retired brief review used to check
 
@@ -110,14 +134,14 @@ linter check with the same id.
 | --- | --- | --- |
 | C1 | Only a writer brief was validated | The mode: `--parent` or `--task` |
 | C2 | The brief was smaller than 3072 bytes | `--max-bytes` (default 8192 for a parent issue, 4096 for a task) |
-| C3 | Eight sections present and non-empty | Parent: Objective, Specs, Tasks, Acceptance criteria; task: Objective, Specs, Acceptance criteria, Allowed edit surfaces, Verification |
+| C3 | Eight sections present and non-empty | Parent: Specs, Tasks, Acceptance criteria; task: Objective, Specs, Acceptance criteria, Out of scope, Estimation, Depends on, Allowed edit surfaces, Verification |
 | C4 | Sections in a fixed order, first occurrence only | Same check, per shape |
 | C5 | `## Steps` ended with the stop-and-report clause | Same clause, still the last line of a task's `## Steps` |
-| C6 | `Strict TDD is active.` was the first Steps line | Same rule (subissue rule 6) |
+| C6 | `Strict TDD is active.` was the first Steps line | Same rule (subissue rule 9) |
 | C7 | No `preferred`, `may` or `if possible` in `## Steps` | Same check |
 | C8 | The target branch, HEAD and `git status --short` were named | Named in the worker handoff, not in the issue |
-| C9 | Allowed edit surfaces were paths or narrow globs | Same check (subissue rule 4) |
-| C10 | Verification could not hide a failure | Same check (subissue rule 5) |
+| C9 | Allowed edit surfaces were paths or narrow globs | Same check (subissue rule 7) |
+| C10 | Verification could not hide a failure | Same check (subissue rule 8) |
 | C11 | Fail-open on parsing; every problem at once | Same behaviour in `bin/issue-lint` |
 | C12 | Delivery, environment-file and right-work judgements belonged elsewhere | The execution-time guard and verify, unchanged |
 

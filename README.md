@@ -16,7 +16,7 @@ every check the old script performed is an acceptance criterion now.
 | --- | --- |
 | `docs/issue-spec.md` | The protocol: the parent issue, the subissue, the rules of each, and the map of the twelve retired checks |
 | `templates/issue-feature.md` | Skeleton of a parent issue: specs, task list, feature-level acceptance criteria |
-| `templates/issue-task.md` | Skeleton of a subissue: objective, specs, acceptance criteria, surfaces, verification |
+| `templates/issue-task.md` | Skeleton of a subissue: objective, specs, criteria, out of scope, estimation, depends on, surfaces, verification |
 | `bin/issue-lint` | The linter: reads an issue body and prints every structural problem |
 | `tests/issue-lint.test.ts` | The linter's own tests |
 
@@ -32,6 +32,15 @@ that carries it.
 Each task is one subissue. It names its `Parent: #<n>`, the `S#` it serves, its acceptance criteria as
 checkboxes that a check can turn red, the repository-relative surfaces it may edit, and the commands
 that verify it.
+
+A task carries eleven sections, read in this order: `## Objective`, `## Specs`,
+`## Acceptance criteria`, `## Out of scope`, `## Estimation`, `## Depends on`,
+`## Allowed edit surfaces`, `## Verification`, `## Constraints`, `## Report` and `## Steps`.
+The four sections the older shape did not have keep it honest: `## Out of scope` holds a line that
+is not a `<...>` placeholder, `## Estimation` holds a bare integer of expected lines — above 400
+the task also says `Split: yes` in that section — `## Depends on` is never empty, and every
+acceptance criterion is a `- [ ]` or `- [x]` checkbox whose text names a command, a route, a status
+code, a file or a count.
 
 Read `docs/issue-spec.md` before writing the first issue; it is the reference both shapes are judged
 against.
@@ -67,7 +76,7 @@ it never blocks work.
 | --- | --- |
 | C1 | An unknown mode; `--parent` or `--task` is required |
 | C2 | A body larger than the budget: 8192 bytes for a parent issue, 4096 for a task |
-| C3 | A required section that is missing or empty |
+| C3 | A required section that is missing or empty; a task needs `## Out of scope`, `## Estimation` and `## Depends on` too |
 | C4 | Sections out of order |
 | C5 | `## Steps` that does not end with the stop-and-report clause |
 | C6 | `Strict TDD is active.` that is not the first line of `## Steps` |
@@ -75,6 +84,10 @@ it never blocks work.
 | C8 | A task issue without `Parent: #<n>` |
 | C9 | An edit surface that is not a path or a narrow glob, or a parent task line without its `S#` or its subissue |
 | C10 | A `## Verification` command that hides a failure: `export VAR=$(...)` or a pipe into `while read` |
+| C11 | `## Out of scope` that holds only a `<...>` placeholder |
+| C12 | `## Estimation` without a bare integer line |
+| C13 | `## Estimation` above 400 lines without `Split: yes` in that section |
+| C14 | A `## Acceptance criteria` line that is not a checkbox, or a checkbox without a command, a route, a status code, a file or a count |
 
 ## Migration from the brief review
 

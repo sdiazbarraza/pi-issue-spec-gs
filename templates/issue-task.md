@@ -12,6 +12,18 @@ S1
 
 - [ ] <Observable effect, written so a check can fail.>
 
+## Out of scope
+
+- <What this task deliberately leaves out, and where it is handled instead.>
+
+## Estimation
+
+<A bare integer: the lines this task touches. Above 400, add `Split: yes` on its own line.>
+
+## Depends on
+
+<The issue or the change that must land first, or `none`.>
+
 ## Allowed edit surfaces
 
 src/file.ts
