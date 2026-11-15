@@ -17,8 +17,33 @@ const USAGE = `usage: issue-lint --parent|--task [--max-bytes N] [file]
 
 const SECTIONS = {
   parent: ["Specs", "Tasks", "Acceptance criteria"],
-  task: ["Objective", "Specs", "Acceptance criteria", "Allowed edit surfaces", "Verification"],
+  task: [
+    "Objective",
+    "Specs",
+    "Acceptance criteria",
+    "Out of scope",
+    "Estimation",
+    "Depends on",
+    "Allowed edit surfaces",
+    "Verification",
+  ],
 }
+
+// A criterion is observable when it names a command, a route, a status code, a file or a count.
+// Each pattern matches only real evidence: a closed list of this repository's extensions for a file,
+// a slash that starts a path for a route, and a status code or a number with a unit for a count.
+const OBSERVABLE = [
+  /`[^`]+`/,
+  /\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\/\S+/i,
+  /(?<!\w)\/[\w.{}-][\w.{}\-/]+/,
+  /\b[1-5]\d{2}\b/,
+  /[\w./-]*[\w-]{2}\.(?:ts|tsx|js|mjs|json|md|sql|yml|yaml|sh|css)\b/,
+  /\b\d+\s+(?:líneas?|line[s]?|tests?|suites?|archivos?|files?|campos?|fields?|páginas?|pages?|filas?|rows?|registros?|records?|errores?|errors?|mensajes?|messages?)\b/i,
+]
+
+const CHECKBOX = /^-\s*\[[ x]\]\s*(.*)$/
+const BARE_INTEGER = /^\d+$/
+const SPLIT_MARKER = /^Split:\s*yes$/
 
 const BANNED_STEP_WORDS = [
   [/\bpreferred\b/i, "preferred"],
@@ -129,6 +154,42 @@ export function lint(body, { mode = "task", maxBytes = null } = {}) {
         problems.push(["C10", "## Verification must not pipe into `while read`"])
       }
     }
+
+    const outOfScope = section(sections, "Out of scope")
+    if (outOfScope) {
+      const lines = outOfScope.lines.map((line) => line.trim()).filter(Boolean)
+      if (lines.length > 0 && lines.every(isPlaceholder)) {
+        problems.push(["C11", "## Out of scope needs at least one line that is not a placeholder"])
+      }
+    }
+
+    const estimation = section(sections, "Estimation")
+    if (estimation) {
+      const lines = estimation.lines.map((line) => line.trim()).filter(Boolean)
+      const numbers = lines.filter((line) => BARE_INTEGER.test(line))
+      if (numbers.length === 0) {
+        problems.push(["C12", "## Estimation must carry a bare integer line, with nothing else on it"])
+      } else if (numbers.some((line) => Number(line) > 400) && !lines.some((line) => SPLIT_MARKER.test(line))) {
+        problems.push(["C13", "a task over 400 lines must carry `Split: yes` in ## Estimation"])
+      }
+    }
+
+    const criteria = section(sections, "Acceptance criteria")
+    if (criteria) {
+      for (const raw of criteria.lines) {
+        const line = raw.trim()
+        if (!line) continue
+        const box = CHECKBOX.exec(line)
+        if (!box) {
+          problems.push(["C14", `every acceptance criterion must be a checkbox: ${line.slice(0, 60)}`])
+        } else if (!OBSERVABLE.some((pattern) => pattern.test(box[1]))) {
+          problems.push([
+            "C14",
+            `every acceptance criterion needs a command or an observable condition: ${line.slice(0, 60)}`,
+          ])
+        }
+      }
+    }
   }
 
   if (mode === "parent") {
@@ -152,6 +213,11 @@ export function lint(body, { mode = "task", maxBytes = null } = {}) {
   }
 
   return problems
+}
+
+/** Whether a body line is still the template's `<...>` placeholder, bullets included. */
+function isPlaceholder(line) {
+  return /^<.+>$/.test(line.replace(/^[-*+]\s+/, "").trim())
 }
 
 /** Why an entry of `## Allowed edit surfaces` is not a path or a narrow glob, or null. */

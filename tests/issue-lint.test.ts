@@ -21,6 +21,18 @@ S1
 
 - [ ] \`--limit\` caps the rows and exits 0.
 
+## Out of scope
+
+- Nothing: the flag is the whole task.
+
+## Estimation
+
+40
+
+## Depends on
+
+none
+
 ## Allowed edit surfaces
 
 src/parser.ts
@@ -29,6 +41,14 @@ tests/parser.test.ts
 ## Verification
 
 - \`node --test tests/parser.test.ts; echo "exit=$?"\` → exit 0
+
+## Constraints
+
+The existing flags keep their behaviour.
+
+## Report
+
+The diff and the test output.
 
 ## Steps
 
@@ -158,6 +178,130 @@ test("every parent task names its S# and its subissue", () => {
 test("the parent task list needs at least one checkbox line", () => {
   const body = VALID_PARENT.replace(/^- \[ \] T\d.*$/gm, "").replace("## Tasks\n\n", "## Tasks\n\nT1 add the flag\n")
   assert.ok(ids(lint(body, { mode: "parent" })).includes("C9"))
+})
+
+test("a task body with all eleven sections passes with no output", () => {
+  assert.equal(sectionsOf(VALID_TASK).length, 11)
+  assert.deepEqual(lint(VALID_TASK, { mode: "task" }), [])
+  const result = run(["--task"], VALID_TASK)
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stderr, "")
+})
+
+test("a task missing one of the three new sections is reported", () => {
+  for (const title of ["Out of scope", "Estimation", "Depends on"]) {
+    const body = VALID_TASK.replace(new RegExp(`## ${title}\n\n.*\n\n`), "")
+    assert.ok(!body.includes(`## ${title}`), `${title} must be removed`)
+    const expected = `missing section: ## ${title}`
+    assert.deepEqual(lint(body, { mode: "task" }), [["C3", expected]])
+    const result = run(["--task"], body)
+    assert.equal(result.status, 2)
+    assert.equal(result.stderr, `C3 ${expected}\n`)
+  }
+})
+
+test("an empty ## Out of scope is reported", () => {
+  const body = VALID_TASK.replace("- Nothing: the flag is the whole task.\n", "")
+  assert.deepEqual(lint(body, { mode: "task" }), [["C3", "empty section: ## Out of scope"]])
+  const result = run(["--task"], body)
+  assert.equal(result.status, 2)
+  assert.equal(result.stderr, "C3 empty section: ## Out of scope\n")
+})
+
+test("## Out of scope needs a line that is not a placeholder", () => {
+  const body = VALID_TASK.replace("- Nothing: the flag is the whole task.", "- <What this task leaves out.>")
+  const expected = "## Out of scope needs at least one line that is not a placeholder"
+  assert.deepEqual(lint(body, { mode: "task" }), [["C11", expected]])
+  const result = run(["--task"], body)
+  assert.equal(result.status, 2)
+  assert.equal(result.stderr, `C11 ${expected}\n`)
+})
+
+test("## Estimation must be a bare integer line", () => {
+  const body = VALID_TASK.replace("## Estimation\n\n40", "## Estimation\n\nabout 40 lines")
+  const expected = "## Estimation must carry a bare integer line, with nothing else on it"
+  assert.deepEqual(lint(body, { mode: "task" }), [["C12", expected]])
+  const result = run(["--task"], body)
+  assert.equal(result.status, 2)
+  assert.equal(result.stderr, `C12 ${expected}\n`)
+})
+
+test("## Estimation above 400 needs Split: yes", () => {
+  const over = VALID_TASK.replace("## Estimation\n\n40", "## Estimation\n\n480")
+  const expected = "a task over 400 lines must carry `Split: yes` in ## Estimation"
+  assert.deepEqual(lint(over, { mode: "task" }), [["C13", expected]])
+  const result = run(["--task"], over)
+  assert.equal(result.status, 2)
+  assert.equal(result.stderr, `C13 ${expected}\n`)
+  const split = VALID_TASK.replace("## Estimation\n\n40", "## Estimation\n\n480\n\nSplit: yes")
+  assert.deepEqual(lint(split, { mode: "task" }), [])
+  const atLimit = VALID_TASK.replace("## Estimation\n\n40", "## Estimation\n\n400")
+  assert.deepEqual(lint(atLimit, { mode: "task" }), [])
+})
+
+test("## Depends on must not be empty and accepts none", () => {
+  assert.deepEqual(lint(VALID_TASK, { mode: "task" }), [])
+  const body = VALID_TASK.replace("## Depends on\n\nnone\n", "## Depends on\n")
+  const expected = "empty section: ## Depends on"
+  assert.deepEqual(lint(body, { mode: "task" }), [["C3", expected]])
+  const result = run(["--task"], body)
+  assert.equal(result.status, 2)
+  assert.equal(result.stderr, `C3 ${expected}\n`)
+})
+
+test("an acceptance criterion needs a checkbox, a command or an observable condition", () => {
+  const notCheckbox = VALID_TASK.replace("- [ ] `--limit` caps the rows and exits 0.", "The limit works.")
+  assert.deepEqual(lint(notCheckbox, { mode: "task" }), [
+    ["C14", "every acceptance criterion must be a checkbox: The limit works."],
+  ])
+  const bare = VALID_TASK.replace("- [ ] `--limit` caps the rows and exits 0.", "- [ ] It works well.")
+  const expected = "every acceptance criterion needs a command or an observable condition: - [ ] It works well."
+  assert.deepEqual(lint(bare, { mode: "task" }), [["C14", expected]])
+  const result = run(["--task"], bare)
+  assert.equal(result.status, 2)
+  assert.equal(result.stderr, `C14 ${expected}\n`)
+  for (const criterion of [
+    "- [ ] `GET /rows` answers.",
+    "- [ ] The route answers 200.",
+    "- [ ] `bin/issue-lint` exits 2.",
+    "- [ ] src/parser.ts exports the limit.",
+    "- [ ] The output has 3 lines.",
+    "- [ ] The output has 3 líneas.",
+    "- [x] `--limit` caps the rows.",
+  ]) {
+    const ok = VALID_TASK.replace("- [ ] `--limit` caps the rows and exits 0.", criterion)
+    assert.deepEqual(lint(ok, { mode: "task" }), [], `${criterion} must pass`)
+  }
+})
+
+test("a criterion whose only evidence is a bare abbreviation, an and/or or a lone digit is reported", () => {
+  const expected = (line) => `every acceptance criterion needs a command or an observable condition: ${line}`
+  for (const line of [
+    "- [ ] It works well, e.g. fast.",
+    "- [ ] It behaves like and/or the other page.",
+    "- [ ] It returns 3.",
+  ]) {
+    const body = VALID_TASK.replace("- [ ] `--limit` caps the rows and exits 0.", line)
+    assert.deepEqual(lint(body, { mode: "task" }), [["C14", expected(line)]], `${line} must be reported`)
+    const result = run(["--task"], body)
+    assert.equal(result.status, 2)
+    assert.equal(result.stderr, `C14 ${expected(line)}\n`)
+  }
+})
+
+test("a file, a route, a unit count and a status code are still evidence", () => {
+  for (const line of [
+    "- [ ] api/src/app.service.ts exports the limit.",
+    "- [ ] /backoffice/usuarios lists the rows.",
+    "- [ ] The export reports 27 tests.",
+    "- [ ] The route answers 404.",
+  ]) {
+    const body = VALID_TASK.replace("- [ ] `--limit` caps the rows and exits 0.", line)
+    assert.deepEqual(lint(body, { mode: "task" }), [], `${line} must pass`)
+    const result = run(["--task"], body)
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(result.stderr, "")
+  }
 })
 
 test("sectionsOf ignores a heading inside a fenced block", () => {
