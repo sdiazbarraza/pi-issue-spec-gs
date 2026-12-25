@@ -22,11 +22,8 @@ S1 — "<the human's request, verbatim>"
 
 - [ ] T1 | S1 | <one-line task> | subissue: #0
 
-Every task in `## Tasks` is created as a real GitHub subissue from `templates/issue-task.md`; replace
-the `#0` placeholder with the subissue number the task line names. A task estimated over 400 lines
-must be subdivided before it is created. A subissue that exceeds its estimate is delivered as
-chained PRs of about 400 lines each, never more than 400 lines, and each PR carries its own Risk
-line.
+Replace each `#0` placeholder with the real issue numbers. The tasks follow the shape and rules in
+the pi-issue-spec-gs document `docs/issue-spec.md`.
 
 ## Estimate
 
@@ -34,9 +31,6 @@ Development-line estimate per task and the total:
 
 - T1: <n> lines
 - Total: <n> lines
-
-No task is planned above 400 lines: subdivide any task estimated over 400 lines into smaller tasks
-before opening its subissue. Keep the estimate aligned with the subissues and their chained PRs.
 
 ## Acceptance criteria
 
@@ -49,6 +43,10 @@ before opening its subissue. Keep the estimate aligned with the subissues and th
 ## Notes
 
 Before the first write, run `bin/issue-lint --parent < this-issue.md` and fix every line it prints.
-Each task in `## Tasks` becomes one subissue created from `templates/issue-task.md`; paste that
-subissue's number into the task line. Every task is a real GitHub subissue, and a subissue that
-exceeds its estimate is delivered as chained PRs of about 400 lines each with its own Risk line.
+`bin/issue-lint` ships with the pi-issue-spec-gs package, not with this repository; run it from a
+pi-issue-spec-gs checkout or install, and if it is unavailable, skip the check and say so in the
+issue.
+
+Tasks over 400 lines are subdivided, every task is a real GitHub subissue, and a subissue that
+exceeds its estimate is delivered as chained PRs with a Risk line on each PR; `docs/issue-spec.md`
+in the pi-issue-spec-gs package is the full rule.

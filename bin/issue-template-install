@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# issue-template-install — copies the issue templates into a repository's .github/ISSUE_TEMPLATE/.
+# issue-template-install — copies the issue templates into the repository work tree's
+# .github/ISSUE_TEMPLATE/ directory.
 #
-# Missing templates are created, existing ones are skipped unless --force is given, and a target
-# that is not a git repository is rejected before anything is written.
+# Missing templates are created, existing regular files are skipped unless --force is given.
+# The target is resolved to the repository work-tree root before anything is written; both
+# destinations are validated before the first write and each file is installed atomically.
 
 set -euo pipefail
 
 USAGE='usage: issue-template-install [target_repo_root] [--force]
 
-  target_repo_root  repository root to install into (default: .)
+  target_repo_root  repository path resolved to its work-tree root (default: .)
   --force           overwrite templates that already exist
   -h, --help        show this help
 '
@@ -50,8 +52,18 @@ if [ ! -d "$TARGET" ]; then
   exit 1
 fi
 
-if ! git -C "$TARGET" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+if ! IS_BARE="$(git -C "$TARGET" rev-parse --is-bare-repository 2>/dev/null)"; then
   printf 'issue-template-install: target is not a git repository: %s\n' "$TARGET" >&2
+  exit 1
+fi
+
+if [ "$IS_BARE" = "true" ]; then
+  printf 'issue-template-install: target is a bare repository: %s\n' "$TARGET" >&2
+  exit 1
+fi
+
+if ! REPO_ROOT="$(git -C "$TARGET" rev-parse --show-toplevel 2>/dev/null)" || [ -z "$REPO_ROOT" ]; then
+  printf 'issue-template-install: target has no work-tree root: %s\n' "$TARGET" >&2
   exit 1
 fi
 
@@ -68,24 +80,156 @@ for source in "$FEATURE_SOURCE" "$TASK_SOURCE"; do
   fi
 done
 
-DEST_DIR="$TARGET/.github/ISSUE_TEMPLATE"
+DEST_DIR="$REPO_ROOT/.github/ISSUE_TEMPLATE"
+FEATURE_DEST="$DEST_DIR/issue-feature.md"
+TASK_DEST="$DEST_DIR/issue-task.md"
 
-install_one() {
-  local source="$1"
-  local dest="$2"
+validate_destination() {
+  local dest="$1"
+  if [ -L "$dest" ]; then
+    printf 'issue-template-install: destination is a symlink: %s\n' "$dest" >&2
+    return 1
+  fi
+  if [ -d "$dest" ]; then
+    printf 'issue-template-install: destination is a directory: %s\n' "$dest" >&2
+    return 1
+  fi
+  return 0
+}
+
+validate_destination "$FEATURE_DEST"
+validate_destination "$TASK_DEST"
+
+action_for() {
+  local dest="$1"
   if [ -e "$dest" ]; then
     if [ "$FORCE" -eq 1 ]; then
-      cp -- "$source" "$dest"
-      printf 'updated %s\n' "$dest"
+      printf 'update'
     else
-      printf 'skipped %s\n' "$dest"
+      printf 'skip'
     fi
   else
-    cp -- "$source" "$dest"
-    printf 'created %s\n' "$dest"
+    printf 'create'
   fi
 }
 
-mkdir -p -- "$DEST_DIR"
-install_one "$FEATURE_SOURCE" "$DEST_DIR/issue-feature.md"
-install_one "$TASK_SOURCE" "$DEST_DIR/issue-task.md"
+FEATURE_ACTION="$(action_for "$FEATURE_DEST")"
+TASK_ACTION="$(action_for "$TASK_DEST")"
+
+CREATED_DIRS=()
+TEMP_FILES=()
+BACKUP_FILES=()
+COMMITTED_DESTS=()
+COMMITTED_KINDS=()
+COMMITTED_BACKUPS=()
+SUCCESS=0
+
+cleanup() {
+  local status=$?
+  trap - EXIT
+  local i
+  if [ "$SUCCESS" -eq 1 ]; then
+    for ((i=0; i<${#BACKUP_FILES[@]}; i++)); do
+      rm -f -- "${BACKUP_FILES[$i]}" 2>/dev/null || true
+    done
+    exit "$status"
+  fi
+  for ((i=${#COMMITTED_DESTS[@]}-1; i>=0; i--)); do
+    if [ "${COMMITTED_KINDS[$i]}" = "update" ]; then
+      mv -f -- "${COMMITTED_BACKUPS[$i]}" "${COMMITTED_DESTS[$i]}" 2>/dev/null || true
+    else
+      rm -f -- "${COMMITTED_DESTS[$i]}" 2>/dev/null || true
+    fi
+  done
+  for ((i=0; i<${#BACKUP_FILES[@]}; i++)); do
+    rm -f -- "${BACKUP_FILES[$i]}" 2>/dev/null || true
+  done
+  for ((i=0; i<${#TEMP_FILES[@]}; i++)); do
+    rm -f -- "${TEMP_FILES[$i]}" 2>/dev/null || true
+  done
+  for ((i=${#CREATED_DIRS[@]}-1; i>=0; i--)); do
+    rmdir -- "${CREATED_DIRS[$i]}" 2>/dev/null || true
+  done
+  exit "$status"
+}
+trap cleanup EXIT
+
+ensure_dir() {
+  local dir="$1"
+  if [ -d "$dir" ]; then
+    return 0
+  fi
+  if [ -e "$dir" ] || [ -L "$dir" ]; then
+    printf 'issue-template-install: destination path is not a directory: %s\n' "$dir" >&2
+    return 1
+  fi
+  local parent
+  parent="$(dirname -- "$dir")"
+  if [ "$parent" != "$dir" ]; then
+    ensure_dir "$parent"
+  fi
+  mkdir -- "$dir"
+  CREATED_DIRS+=("$dir")
+}
+
+STAGED_TMP=""
+stage_copy() {
+  local source="$1"
+  local dest="$2"
+  local tmp
+  tmp="$(mktemp -- "$DEST_DIR/.$(basename -- "$dest").XXXXXX")"
+  TEMP_FILES+=("$tmp")
+  cp -p -- "$source" "$tmp"
+  STAGED_TMP="$tmp"
+}
+
+if [ "$FEATURE_ACTION" != "skip" ] || [ "$TASK_ACTION" != "skip" ]; then
+  ensure_dir "$DEST_DIR"
+fi
+
+FEATURE_TMP=""
+TASK_TMP=""
+if [ "$FEATURE_ACTION" != "skip" ]; then
+  stage_copy "$FEATURE_SOURCE" "$FEATURE_DEST"
+  FEATURE_TMP="$STAGED_TMP"
+fi
+if [ "$TASK_ACTION" != "skip" ]; then
+  stage_copy "$TASK_SOURCE" "$TASK_DEST"
+  TASK_TMP="$STAGED_TMP"
+fi
+
+commit_copy() {
+  local action="$1"
+  local tmp="$2"
+  local dest="$3"
+  local backup=""
+  if [ "$action" = "skip" ]; then
+    return 0
+  fi
+  if [ "$action" = "update" ]; then
+    backup="$(mktemp -- "$DEST_DIR/.$(basename -- "$dest").bak.XXXXXX")"
+    BACKUP_FILES+=("$backup")
+    cp -p -- "$dest" "$backup"
+  fi
+  mv -- "$tmp" "$dest"
+  COMMITTED_DESTS+=("$dest")
+  COMMITTED_KINDS+=("$action")
+  COMMITTED_BACKUPS+=("$backup")
+}
+
+commit_copy "$FEATURE_ACTION" "$FEATURE_TMP" "$FEATURE_DEST"
+commit_copy "$TASK_ACTION" "$TASK_TMP" "$TASK_DEST"
+
+print_result() {
+  local action="$1"
+  local dest="$2"
+  case "$action" in
+    create) printf 'created %s\n' "$dest" ;;
+    update) printf 'updated %s\n' "$dest" ;;
+    skip) printf 'skipped %s\n' "$dest" ;;
+  esac
+}
+
+print_result "$FEATURE_ACTION" "$FEATURE_DEST"
+print_result "$TASK_ACTION" "$TASK_DEST"
+SUCCESS=1

@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -154,4 +154,135 @@ test("the installer fails clearly when a source template is missing", (t) => {
   assert.match(result.stderr, /missing template/i)
   assert.match(result.stderr, /issue-task\.md/i)
   assert.equal(existsSync(join(repo, ".github")), false)
+})
+
+test("the installer rejects bad arguments and prints help", (t) => {
+  const { repo } = initGitRepo(t)
+
+  const unknown = run(INSTALLER, ["--bogus"])
+  assert.equal(unknown.status, 2)
+  assert.match(unknown.stderr, /unknown option: --bogus/)
+
+  const extra = run(INSTALLER, [repo, repo])
+  assert.equal(extra.status, 2)
+  assert.match(extra.stderr, /only one target_repo_root/)
+
+  const help = run(INSTALLER, ["--help"])
+  assert.equal(help.status, 0)
+  assert.match(help.stdout, /usage: issue-template-install/)
+  assert.equal(existsSync(join(repo, ".github")), false)
+})
+
+test("the installer resolves a subdirectory target to the work-tree root", (t) => {
+  const { repo } = initGitRepo(t)
+  const sub = join(repo, "src", "nested")
+  mkdirSync(sub, { recursive: true })
+  const destDir = join(repo, ".github", "ISSUE_TEMPLATE")
+
+  const result = run(INSTALLER, [sub])
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(result.stdout.trim().split("\n"), [
+    `created ${join(destDir, "issue-feature.md")}`,
+    `created ${join(destDir, "issue-task.md")}`,
+  ])
+  assert.equal(existsSync(join(sub, ".github")), false)
+  assert.equal(existsSync(join(destDir, "issue-feature.md")), true)
+  assert.equal(existsSync(join(destDir, "issue-task.md")), true)
+})
+
+test("the installer reports a bare repository distinctly from a non-repository", (t) => {
+  const root = tempDir(t, "issue-install-bare-")
+  const bare = join(root, "bare.git")
+  const init = spawnSync("git", ["init", "--bare", "-q", bare], { encoding: "utf8" })
+  assert.equal(init.status, 0, init.stderr)
+
+  const result = run(INSTALLER, [bare])
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /bare repository/i)
+  assert.doesNotMatch(result.stderr, /not a git repository/i)
+  assert.equal(existsSync(join(bare, ".github")), false)
+})
+
+test("the installer refuses a destination that is a directory", (t) => {
+  const { repo } = initGitRepo(t)
+  const destDir = join(repo, ".github", "ISSUE_TEMPLATE")
+  const featureDest = join(destDir, "issue-feature.md")
+  const taskDest = join(destDir, "issue-task.md")
+  mkdirSync(featureDest, { recursive: true })
+
+  for (const args of [[repo], [repo, "--force"]]) {
+    const result = run(INSTALLER, args)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /destination is a directory/i)
+    assert.equal(result.stdout, "")
+    assert.equal(existsSync(taskDest), false)
+    assert.equal(lstatSync(featureDest).isDirectory(), true)
+  }
+})
+
+test("the installer refuses a destination that is a symlink", (t) => {
+  const { root, repo } = initGitRepo(t)
+  const destDir = join(repo, ".github", "ISSUE_TEMPLATE")
+  const featureDest = join(destDir, "issue-feature.md")
+  const taskDest = join(destDir, "issue-task.md")
+  mkdirSync(destDir, { recursive: true })
+  const outside = join(root, "outside.md")
+  writeFileSync(outside, "outside content\n")
+  symlinkSync(outside, featureDest)
+
+  for (const args of [[repo], [repo, "--force"]]) {
+    const result = run(INSTALLER, args)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /symlink/i)
+    assert.equal(result.stdout, "")
+    assert.equal(readFileSync(outside, "utf8"), "outside content\n")
+    assert.equal(lstatSync(featureDest).isSymbolicLink(), true)
+    assert.equal(existsSync(taskDest), false)
+  }
+})
+
+test("the installer cleans up created directories and temp files when a copy fails", (t) => {
+  const { root, repo } = initGitRepo(t)
+  mkdirSync(join(repo, ".github"))
+  writeFileSync(join(repo, ".github", "keep.txt"), "keep\n")
+  const pkg = join(root, "package")
+  mkdirSync(join(pkg, "bin"), { recursive: true })
+  mkdirSync(join(pkg, "templates"), { recursive: true })
+  const script = join(pkg, "bin", "issue-template-install")
+  copyFileSync(INSTALLER, script)
+  chmodSync(script, 0o755)
+  copyFileSync(FEATURE_TEMPLATE, join(pkg, "templates", "issue-feature.md"))
+  const taskSource = join(pkg, "templates", "issue-task.md")
+  copyFileSync(TASK_TEMPLATE, taskSource)
+  chmodSync(taskSource, 0o000)
+
+  const result = run(script, [repo])
+  assert.notEqual(result.status, 0)
+  assert.equal(result.stdout, "")
+  assert.equal(existsSync(join(repo, ".github", "ISSUE_TEMPLATE")), false)
+  assert.deepEqual(readdirSync(join(repo, ".github")), ["keep.txt"])
+})
+
+test("the installer leaves existing templates unchanged when the second copy fails", (t) => {
+  const { root, repo } = initGitRepo(t)
+  const destDir = join(repo, ".github", "ISSUE_TEMPLATE")
+  mkdirSync(destDir, { recursive: true })
+  const featureDest = join(destDir, "issue-feature.md")
+  writeFileSync(featureDest, "local change\n")
+  const pkg = join(root, "package")
+  mkdirSync(join(pkg, "bin"), { recursive: true })
+  mkdirSync(join(pkg, "templates"), { recursive: true })
+  const script = join(pkg, "bin", "issue-template-install")
+  copyFileSync(INSTALLER, script)
+  chmodSync(script, 0o755)
+  copyFileSync(FEATURE_TEMPLATE, join(pkg, "templates", "issue-feature.md"))
+  const taskSource = join(pkg, "templates", "issue-task.md")
+  copyFileSync(TASK_TEMPLATE, taskSource)
+  chmodSync(taskSource, 0o000)
+
+  const result = run(script, [repo, "--force"])
+  assert.notEqual(result.status, 0)
+  assert.equal(result.stdout, "")
+  assert.equal(readFileSync(featureDest, "utf8"), "local change\n")
+  assert.deepEqual(readdirSync(destDir), ["issue-feature.md"])
 })

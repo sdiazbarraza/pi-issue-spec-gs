@@ -35,10 +35,6 @@ src/file.ts
 
 <Development lines estimated for this task; the parent's total names the same figure.>
 
-A task estimated over 400 lines must be subdivided into smaller tasks before work starts. A subissue
-that exceeds its estimate is delivered as chained PRs of about 400 lines each, never more than 400
-lines, and each PR carries its own Risk line.
-
 ## Constraints
 
 <What must not change, and why.>
@@ -50,8 +46,13 @@ lines, and each PR carries its own Risk line.
 ## Notes
 
 Replace `#0` with the parent issue number. Run `bin/issue-lint --task < this-issue.md` before the
-first write and fix every line it prints. If this subissue exceeds its estimate, open chained PRs of
-at most 400 lines each and give each PR its own Risk line.
+first write and fix every line it prints. `bin/issue-lint` ships with the pi-issue-spec-gs package,
+not with this repository; run it from a pi-issue-spec-gs checkout or install, and if it is
+unavailable, skip the check and say so in `## Report`.
+
+Tasks over 400 lines are subdivided, every task is a real GitHub subissue, and a subissue that
+exceeds its estimate is delivered as chained PRs with a Risk line on each PR; `docs/issue-spec.md`
+in the pi-issue-spec-gs package is the full rule.
 
 ## Steps
 
@@ -60,4 +61,5 @@ Strict TDD is active.
 2. Run it and record the expected failure before changing implementation.
 3. Implement the smallest change that turns the check green.
 4. Re-run the focused check and the previous-behaviour check.
+
 If a step fails for a reason this issue does not cover, stop and report it; never change the planned design on your own.

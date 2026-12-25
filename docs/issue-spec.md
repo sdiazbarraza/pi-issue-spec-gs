@@ -30,12 +30,11 @@ S3 — "<another one>"
 
 ## Tasks
 
-- [ ] T1 | S1 S2 | <one-line task> | subissue: #<n>
-- [ ] T2 | S3 | <one-line task> | subissue: #<n>
-- [ ] T3 | S2 | <one-line task> | subissue: #<n>
+- [ ] T1 | S1 S2 | <one-line task> | subissue: #0
+- [ ] T2 | S3 | <one-line task> | subissue: #0
+- [ ] T3 | S2 | <one-line task> | subissue: #0
 
-Every task in this list is created as a real GitHub subissue from `templates/issue-task.md`; paste
-its number into the task line. Subdivide any task estimated over 400 lines before creating it.
+Replace each `#0` placeholder with the real issue numbers.
 
 ## Estimate
 
@@ -66,17 +65,16 @@ Rules the parent must satisfy:
    reopens only the task that serves it.
 5. `## Use cases` names who uses the feature, what they do, and the observable result; it describes
    the finished feature, not implementation steps.
-6. `## Estimate` states the development-line estimate per task and the total. A task estimated over
-   400 lines must be subdivided into smaller tasks before it is created as a subissue.
-7. Every task in `## Tasks` is created as a real GitHub subissue from `templates/issue-task.md`, and
-   the task line names that subissue.
-8. A subissue that exceeds its estimate is delivered as chained PRs of about 400 lines each, never
-   more than 400 lines, and each PR carries its own Risk line.
+6. `## Estimate` states the development-line estimate per task and the total. Every task in
+   `## Tasks` is created as a real GitHub subissue from `templates/issue-task.md` and the task line
+   names that subissue; a task estimated over 400 lines must be subdivided into smaller tasks before
+   it is created as a subissue; a subissue that exceeds its estimate is delivered as chained PRs of
+   about 400 lines each, never more than 400 lines, and each PR carries its own Risk line.
 
 ## The subissue
 
 ```markdown
-Parent: #<n>
+Parent: #0
 
 ## Objective
 
@@ -121,7 +119,8 @@ tests/parser.test.ts
 
 Rules the subissue must satisfy:
 
-1. `Parent: #<n>` on its own line: a task that does not name its parent cannot be reconciled.
+1. `Parent: #0` on its own line, replaced with the parent issue number: a task that does not name
+   its parent cannot be reconciled.
 2. `## Specs` lists the `S#` of the parent this task serves.
 3. Every acceptance criterion is a checkbox that a check can turn red. "It works" is not a
    criterion; an exit code, an exact message and an unchanged state are.
@@ -133,9 +132,7 @@ Rules the subissue must satisfy:
    gives the failing command before the implementation.
 7. `## Use cases` names who or what exercises this task and the observable result.
 8. `## Estimate` states the development-line estimate for the task, matching the parent's estimate.
-   A task estimated over 400 lines must be subdivided before work starts. A subissue that exceeds
-   its estimate is delivered as chained PRs of about 400 lines each, never more than 400 lines, and
-   each PR carries its own Risk line.
+   The 400-line limit and chained-PR rule is parent rule 6.
 
 ## What the retired brief review used to check
 
@@ -186,8 +183,14 @@ bin/issue-template-install /path/to/repo
 bin/issue-template-install /path/to/repo --force
 ```
 
-`issue-template-install [target_repo_root] [--force]` copies both templates into
-`<target_repo_root>/.github/ISSUE_TEMPLATE/` and prints `created|updated|skipped <path>` for each
-file. The target defaults to `.`. Existing files are skipped unless `--force` is given. A target
-that is not a git repository or a source template that is missing fails with a clear message and a
-non-zero exit before anything is written.
+`issue-template-install [target_repo_root] [--force]` resolves `target_repo_root` (default `.`) to
+the repository work-tree root with `git -C <arg> rev-parse --show-toplevel`, and writes
+`<work-tree-root>/.github/ISSUE_TEMPLATE/issue-feature.md` and `issue-task.md`, printing
+`created|updated|skipped <path>` with those resolved paths. Existing regular files are skipped
+unless `--force` is given. Before writing, it validates both destinations: a destination that is a
+directory or a symlink is refused with a clear message and a non-zero exit. Each file is written
+atomically through a temporary file in the destination directory and a rename; on failure the
+temporary files and any directory the installer created are removed, leaving the target repository
+unchanged. A target that is not a git repository or is a bare repository fails with its own distinct clear
+message and a non-zero exit; a missing source template fails the same way before anything is
+written.

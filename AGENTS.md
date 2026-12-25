@@ -5,7 +5,7 @@ The issue is the spec. `docs/issue-spec.md` is the reference both shapes are jud
 - A task is specified by its issue, never by a brief. There is no reviewer and no approval step.
 - The parent issue carries `## Specs` (numbered `S#`, quoting the human verbatim) and `## Tasks`,
   where each task is one subissue.
-- The subissue carries `Parent: #<n>`, its `S#`, its acceptance criteria as checkboxes, its
+- The subissue carries `Parent: #0`, its `S#`, its acceptance criteria as checkboxes, its
   repository-relative edit surfaces and its verification commands.
 - `bin/issue-lint` reports structure only. It never blocks work and it is never invoked by a hook.
 - Run the tests with `node --test tests/*.test.ts`. Keep them green before every commit.
