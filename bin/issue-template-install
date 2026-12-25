@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# issue-template-install — copies the issue templates into a repository's .github/ISSUE_TEMPLATE/.
+#
+# Missing templates are created, existing ones are skipped unless --force is given, and a target
+# that is not a git repository is rejected before anything is written.
+
+set -euo pipefail
+
+USAGE='usage: issue-template-install [target_repo_root] [--force]
+
+  target_repo_root  repository root to install into (default: .)
+  --force           overwrite templates that already exist
+  -h, --help        show this help
+'
+
+FORCE=0
+TARGET="."
+TARGET_SET=0
+
+for arg in "$@"; do
+  case "$arg" in
+    --force)
+      FORCE=1
+      ;;
+    -h|--help)
+      printf '%s' "$USAGE"
+      exit 0
+      ;;
+    -*)
+      printf 'issue-template-install: unknown option: %s\n%s' "$arg" "$USAGE" >&2
+      exit 2
+      ;;
+    *)
+      if [ "$TARGET_SET" -eq 1 ]; then
+        printf 'issue-template-install: only one target_repo_root is accepted\n%s' "$USAGE" >&2
+        exit 2
+      fi
+      TARGET="$arg"
+      TARGET_SET=1
+      ;;
+  esac
+done
+
+if [ "$TARGET" != "/" ]; then
+  TARGET="${TARGET%/}"
+fi
+
+if [ ! -d "$TARGET" ]; then
+  printf 'issue-template-install: target is not a directory: %s\n' "$TARGET" >&2
+  exit 1
+fi
+
+if ! git -C "$TARGET" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  printf 'issue-template-install: target is not a git repository: %s\n' "$TARGET" >&2
+  exit 1
+fi
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+PACKAGE_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+SOURCE_DIR="$PACKAGE_DIR/templates"
+FEATURE_SOURCE="$SOURCE_DIR/issue-feature.md"
+TASK_SOURCE="$SOURCE_DIR/issue-task.md"
+
+for source in "$FEATURE_SOURCE" "$TASK_SOURCE"; do
+  if [ ! -f "$source" ]; then
+    printf 'issue-template-install: missing template: %s\n' "$source" >&2
+    exit 1
+  fi
+done
+
+DEST_DIR="$TARGET/.github/ISSUE_TEMPLATE"
+
+install_one() {
+  local source="$1"
+  local dest="$2"
+  if [ -e "$dest" ]; then
+    if [ "$FORCE" -eq 1 ]; then
+      cp -- "$source" "$dest"
+      printf 'updated %s\n' "$dest"
+    else
+      printf 'skipped %s\n' "$dest"
+    fi
+  else
+    cp -- "$source" "$dest"
+    printf 'created %s\n' "$dest"
+  fi
+}
+
+mkdir -p -- "$DEST_DIR"
+install_one "$FEATURE_SOURCE" "$DEST_DIR/issue-feature.md"
+install_one "$TASK_SOURCE" "$DEST_DIR/issue-task.md"

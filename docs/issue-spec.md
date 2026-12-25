@@ -17,6 +17,11 @@ criteria of that task alone.
 
 <two or three lines: the outcome, and the repositories or areas it touches>
 
+## Use cases
+
+- <who uses the outcome, what they do, and the observable result>
+- <a second scenario that only succeeds when the feature is done>
+
 ## Specs
 
 S1 — "<the human's request, verbatim>"
@@ -28,6 +33,16 @@ S3 — "<another one>"
 - [ ] T1 | S1 S2 | <one-line task> | subissue: #<n>
 - [ ] T2 | S3 | <one-line task> | subissue: #<n>
 - [ ] T3 | S2 | <one-line task> | subissue: #<n>
+
+Every task in this list is created as a real GitHub subissue from `templates/issue-task.md`; paste
+its number into the task line. Subdivide any task estimated over 400 lines before creating it.
+
+## Estimate
+
+- T1: <n> lines
+- T2: <n> lines
+- T3: <n> lines
+- Total: <n> lines
 
 ## Acceptance criteria
 
@@ -49,6 +64,14 @@ Rules the parent must satisfy:
    is closed with its acceptance criteria observed.
 4. A requirement change appends its verbatim line to `## Log`, rewrites only the `S#` it affects, and
    reopens only the task that serves it.
+5. `## Use cases` names who uses the feature, what they do, and the observable result; it describes
+   the finished feature, not implementation steps.
+6. `## Estimate` states the development-line estimate per task and the total. A task estimated over
+   400 lines must be subdivided into smaller tasks before it is created as a subissue.
+7. Every task in `## Tasks` is created as a real GitHub subissue from `templates/issue-task.md`, and
+   the task line names that subissue.
+8. A subissue that exceeds its estimate is delivered as chained PRs of about 400 lines each, never
+   more than 400 lines, and each PR carries its own Risk line.
 
 ## The subissue
 
@@ -58,6 +81,10 @@ Parent: #<n>
 ## Objective
 
 <what this task produces, in one paragraph>
+
+## Use cases
+
+- <who or what exercises this task, and the observable result>
 
 ## Specs
 
@@ -78,6 +105,10 @@ tests/parser.test.ts
 
 - `node --test tests/parser.test.ts; echo "exit=$?"` → exit 0
 - `grep -rn "oldName" src; echo "exit=$?"` → exit 1, no output
+
+## Estimate
+
+<n> development lines, matching the parent's estimate for this task.
 
 ## Constraints
 
@@ -100,6 +131,11 @@ Rules the subissue must satisfy:
    what it checks is not verification.
 6. A task that changes behaviour says `Strict TDD is active.` as the first line of `## Steps` and
    gives the failing command before the implementation.
+7. `## Use cases` names who or what exercises this task and the observable result.
+8. `## Estimate` states the development-line estimate for the task, matching the parent's estimate.
+   A task estimated over 400 lines must be subdivided before work starts. A subissue that exceeds
+   its estimate is delivered as chained PRs of about 400 lines each, never more than 400 lines, and
+   each PR carries its own Risk line.
 
 ## What the retired brief review used to check
 
@@ -130,3 +166,28 @@ bin/issue-lint --task < subissue.md ; echo "exit=$?"
 
 Exit `0` means the shape is valid, `2` means at least one problem was printed, one per line, with
 its check id. An unparsable input exits `0`: the linter reports structure, it never blocks work.
+
+## GitHub issue templates and installer
+
+Both `templates/issue-feature.md` and `templates/issue-task.md` start with valid GitHub
+issue-template YAML frontmatter (`name`, `about`, `title`, `labels`) so they can be copied directly
+into a repository's `.github/ISSUE_TEMPLATE/` directory. The linter accepts the frontmatter, and both
+shipped templates pass their checks:
+
+```bash
+bin/issue-lint --parent templates/issue-feature.md ; echo "exit=$?"
+bin/issue-lint --task templates/issue-task.md ; echo "exit=$?"
+```
+
+Install them into a repository with the installer:
+
+```bash
+bin/issue-template-install /path/to/repo
+bin/issue-template-install /path/to/repo --force
+```
+
+`issue-template-install [target_repo_root] [--force]` copies both templates into
+`<target_repo_root>/.github/ISSUE_TEMPLATE/` and prints `created|updated|skipped <path>` for each
+file. The target defaults to `.`. Existing files are skipped unless `--force` is given. A target
+that is not a git repository or a source template that is missing fails with a clear message and a
+non-zero exit before anything is written.

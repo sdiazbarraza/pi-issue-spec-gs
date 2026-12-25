@@ -1,6 +1,9 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import { lint, sectionsOf } from "../bin/issue-lint"
@@ -172,7 +175,14 @@ test("the CLI needs a mode and reports an unknown option", () => {
 })
 
 test("the CLI reads a file and prints one line per problem", () => {
-  const result = run(["--task", fileURLToPath(new URL("../templates/issue-task.md", import.meta.url))])
-  assert.equal(result.status, 2)
-  assert.ok(result.stderr.split("\n").filter(Boolean).length >= 2)
+  const dir = mkdtempSync(join(tmpdir(), "issue-lint-"))
+  try {
+    const file = join(dir, "bad-task.md")
+    writeFileSync(file, "Parent: #1\n\n## Objective\n\nreal\n")
+    const result = run(["--task", file])
+    assert.equal(result.status, 2)
+    assert.ok(result.stderr.split("\n").filter(Boolean).length >= 2)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
